@@ -11,8 +11,10 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.Vector;
 
+import javax.activation.CommandMap;
 import javax.activation.DataHandler;
 import javax.activation.FileDataSource;
+import javax.activation.MailcapCommandMap;
 import javax.servlet.ServletException;
 import javax.servlet.http.HttpServlet;
 import javax.servlet.http.HttpServletRequest;
@@ -32,6 +34,19 @@ import edu.sdsc.nbcr.opal.types.StatusOutputType;
 public class OpalJobInvoker extends HttpServlet
 {
 	private static final Logger LOG = Logger.getLogger(OpalJobInvoker.class);
+
+	/*
+	 * Axis 1.x writes attachments (Opal input files) through javax.activation, which finds the handler for each MIME type in every
+	 * META-INF/mailcap of the classpath. Applications also shipping a Jakarta Mail implementation (e.g. Angus Mail) thus get handlers
+	 * implementing jakarta.activation.DataContentHandler, and requests fail with a ClassCastException. Programmatic entries take precedence
+	 * over mailcap files: register javax.mail's own handlers (only javax.activation's command map is affected, not Jakarta's).
+	 */
+	static {
+		CommandMap commandMap = CommandMap.getDefaultCommandMap();
+		if (commandMap instanceof MailcapCommandMap)
+			for (String[] typeAndHandler : new String[][] { { "text/plain", "text_plain" }, { "text/html", "text_html" }, { "text/xml", "text_xml" }, { "multipart/*", "multipart_mixed" }, { "message/rfc822", "message_rfc822" } })
+				((MailcapCommandMap) commandMap).addMailcap(typeAndHandler[0] + ";; x-java-content-handler=com.sun.mail.handlers." + typeAndHandler[1]);
+	}
 	
 	/* constants below are copied from org.globus.gram.internal.GRAMConstants: we just don't want to add a dependency for them */	
 	public static final int STATUS_PENDING = 1;  
@@ -121,6 +136,7 @@ public class OpalJobInvoker extends HttpServlet
 				InputFileType infile = new InputFileType();
 				String sFileName = splittedInputURL[splittedInputURL.length - 1];
 				infile.setName(sFileName);
+				LOG.debug("Adding input file by URL for invoking " + sServiceName + ": " + uri);
 				infile.setLocation(uri);
 				inputFileVector.add(infile);			
 			}
@@ -131,6 +147,7 @@ public class OpalJobInvoker extends HttpServlet
 				InputFileType infile = new InputFileType();
 				File f = new File(attachedFiles[i]);
 				infile.setName(f.getName());
+				LOG.debug("Adding attached input file for invoking " + sServiceName + ": " + f + " (exists: " + f.exists() + ")");
 				infile.setAttachment(dh);
 				inputFileVector.add(infile);
 			}
